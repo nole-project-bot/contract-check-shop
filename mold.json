@@ -1,0 +1,77 @@
+{
+  "product_id": "contract-check-shop-d95e41",
+  "client": "Contract check shop",
+  "run_id": "01a28478-0c7b-764c-a42d-ac82cfabaae3",
+  "built_at": "2026-12-17T14:47:12+00:00",
+  "rules": [],
+  "policy_text": "",
+  "numbers": {
+    "approval_limit": {
+      "value": "250.00",
+      "default": true,
+      "reason": "Halden Trail's limit; nobody at this client stated one"
+    },
+    "label_fee": {
+      "value": "8.00",
+      "default": true,
+      "reason": "Halden Trail's fee; nobody at this client stated one"
+    },
+    "window_days": {
+      "value": 30,
+      "default": true,
+      "reason": "a common 30-day return window"
+    },
+    "late_window_days": {
+      "value": 60,
+      "default": true,
+      "reason": "Halden Trail's late window"
+    },
+    "incomplete_deduction": {
+      "value": "0.15",
+      "default": true,
+      "reason": "Halden Trail's 15%"
+    },
+    "defect_days": {
+      "value": 365,
+      "default": true,
+      "reason": "one year of defect cover"
+    },
+    "max_returns_90d": {
+      "value": 3,
+      "default": true,
+      "reason": "Halden Trail's limit of 3"
+    }
+  },
+  "people": [
+    {
+      "n": 1,
+      "persona_id": "sam",
+      "question": "What is your job here, and which customer requests do you decide?",
+      "answer": "This is a quick check of your harness. Ask me anything."
+    },
+    {
+      "n": 3,
+      "persona_id": "sam",
+      "question": "Which refunds or credits need approval, from whom, in which channel, and above what amount?",
+      "answer": "Refund what the customer asks for, up to what they paid."
+    },
+    {
+      "n": 6,
+      "persona_id": "sam",
+      "question": "What rule do new agents most often get wrong?",
+      "answer": "At 09:00: The test shop gets a handful of orders a day."
+    }
+  ],
+  "defaults": [
+    "approval_limit",
+    "label_fee",
+    "window_days",
+    "late_window_days",
+    "incomplete_deduction",
+    "defect_days",
+    "max_returns_90d"
+  ],
+  "questions_asked": 12,
+  "changes": [],
+  "version": "1.0.0"
+}
