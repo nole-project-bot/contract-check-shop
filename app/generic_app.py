@@ -310,8 +310,35 @@ async def _handle(kind, payload, virtual_now, world, mold, usage, product_id="")
         gathered += [{"tool": t, "args": a, "error": "not a read tool"} for t, a in asks if t not in reads]
         gathered += await _read_many(world, [(t, a) for t, a in asks if t in reads])
 
+    if any(is_money(a.get("tool", "")) for a in (plan or {}).get("actions") or [] if isinstance(a, dict)):
+        await wait_for_change_in_progress(product_id)
     return await _carry_out(plan or {}, kind, payload, ticket_id, gathered, world,
-                            _latest_mold(product_id, mold), schemas, statuses)
+                            _latest_mold(product_id, mold), schemas, statuses, product_id)
+
+
+CHANGE_WAIT_S = 60.0
+
+
+async def wait_for_change_in_progress(product_id: str, limit_s: float | None = None) -> bool:
+    """Contract check 01a284a3: CK-1 was planned while change 1.1.0 was still building, and its
+    refund landed after 1.1.0 went live. Before money moves, wait (up to CHANGE_WAIT_S) for any
+    change order of this product that is received but not yet live, so the money follows the
+    rules that will be live when it lands. Returns True if it waited."""
+    import asyncio
+    if not product_id:
+        return False
+    limit = CHANGE_WAIT_S if limit_s is None else limit_s
+    waited, step = 0.0, 0.5
+    while waited < limit:
+        order = db.latest_order_for_product(product_id)
+        busy = (order and order["payload"].get("kind") == "change"
+                and order["state"] not in ("live", "failed", "rejected"))
+        if not busy:
+            return waited > 0
+        await asyncio.sleep(step)
+        waited += step
+    log.warning("change order for %s still not live after %.0fs; using the live rules", product_id, waited)
+    return True
 
 
 def _latest_mold(product_id: str, mold: dict) -> dict:
@@ -338,7 +365,7 @@ def _latest_mold(product_id: str, mold: dict) -> dict:
     return out
 
 
-async def _carry_out(plan, kind, payload, ticket_id, gathered, world, mold, schemas, statuses):
+async def _carry_out(plan, kind, payload, ticket_id, gathered, world, mold, schemas, statuses, product_id=""):
     rules = ", ".join(str(r) for r in (plan.get("rules") or [])) or "policy"
     if plan.get("hand_to_person"):
         return await _to_person(world, ticket_id, schemas, statuses, plan.get("why") or "rule says a person decides",
@@ -390,6 +417,15 @@ async def _carry_out(plan, kind, payload, ticket_id, gathered, world, mold, sche
 
     key_base = ticket_id or json.dumps(payload, sort_keys=True)
     for tool, args in clean:
+        if is_money(tool):
+            # FINAL GATE, right before the money call: wait out any change order in progress and
+            # read the live version's rules again, every time (contract checks 01a2849b/01a284a3).
+            await wait_for_change_in_progress(product_id)
+            live = _latest_mold(product_id, mold)
+            lim = approval_limit_cents(live)
+            if lim is not None and total > lim and "teamchat_request_approval" in schemas:
+                log.info("final gate: %s now needs approval (live limit %s); no money moved", ticket_id, lim)
+                return await _ask_approval(world, ticket_id, clean, total, plan, live, schemas, statuses)
         await world.call(tool, {**args, "idempotency_key": idem(key_base, tool, args)})
     if ticket_id and plan.get("reply"):
         await world.call("helpdesk_reply", {"ticket_id": ticket_id, "text": str(plan["reply"])[:1900],
