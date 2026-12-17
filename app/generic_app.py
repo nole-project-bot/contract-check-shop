@@ -173,7 +173,10 @@ SYSTEM = (
     '{"read": [{"tool": "<read tool>", "args": {...}}]}  to look something up first, or\n'
     '{"final": {"actions": [{"tool": "<action tool>", "args": {...}}], "reply": "<short reply to '
     'the customer naming the rule, or null>", "status": "<ticket status or null>", '
-    '"hand_to_person": false, "rules": ["<rule ids or short names>"], "why": "<one line>"}}'
+    '"hand_to_person": false, "rules": ["<rule ids or short names>"], "why": "<one line>", '
+    '"counted_ids": {"<bucket>": ["<id>", ...]}}}\n'
+    "For any report or count, do not add up in your head: put every counted record's id under "
+    "counted_ids, one list per bucket; code counts the lists and fills the numbers in."
 )
 
 
@@ -284,6 +287,15 @@ async def _carry_out(plan, kind, payload, ticket_id, gathered, world, mold, sche
             continue
         args.pop("idempotency_key", None)
         clean.append((tool, args))
+
+    # Counts come from the listed ids, not the model's arithmetic.
+    counted = plan.get("counted_ids")
+    if isinstance(counted, dict) and counted:
+        exact = {str(k): len({str(i) for i in (v or [])}) for k, v in counted.items() if isinstance(v, list)}
+        for _tool, args in clean:
+            for k, v in list(args.items()):
+                if isinstance(v, dict) and v and all(isinstance(x, (int, float)) for x in v.values()):
+                    args[k] = exact
 
     # Money guardrails: cap at what is left, then approval above the client's limit.
     limit = approval_limit_cents(mold)
