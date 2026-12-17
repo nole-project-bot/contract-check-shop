@@ -65,52 +65,99 @@ def _parse_json(text: str) -> dict:
     return json.loads(m.group(0))
 
 
-async def ask_json(system: str, user: str, max_tokens: int = 1200, timeout_s: float = 40.0) -> tuple[dict, dict]:
-    """Send one chat turn, get back (parsed JSON object, usage dict). Retries twice on 429/5xx."""
+def _chain(s: dict) -> list[str]:
+    """The configured model first, then HARNESS_MODEL_FALLBACKS (comma list) for busy/failed calls."""
+    extra = os.environ.get("HARNESS_MODEL_FALLBACKS")
+    if extra is None and s["provider"] == "gemini":
+        extra = "gemini-flash-lite-latest,gemini-3.1-flash-lite"
+    return [s["model"]] + [m.strip() for m in (extra or "").split(",") if m.strip() and m.strip() != s["model"]]
+
+
+async def _ask_chain(system: str, user: str, max_tokens: int = 1200, timeout_s: float = 12.0, start: int = 0) -> tuple[dict, dict]:
+    """Send one chat turn, get back (parsed JSON object, usage dict).
+    Busy (429/5xx), timeouts and unreadable answers: retry with backoff (1, 2 s), then the next
+    model in the fallback chain. Only when every model fails does it raise ModelError."""
     s = settings()
     if s is None:
         raise ModelError("no model configured")
     url = s["base"].rstrip("/") + "/chat/completions"
-    body = {"model": s["model"], "temperature": 0, "max_tokens": max_tokens,
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     headers = {"Authorization": f"Bearer {s['key']}", "Content-Type": "application/json"}
     last = None
-    for attempt in range(3):
-        t0 = time.monotonic()
-        try:
-            async with httpx.AsyncClient(timeout=timeout_s) as client:
-                r = await client.post(url, headers=headers, json=body)
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < 2:
-                last = f"HTTP {r.status_code}"
-                await _sleep(1.5 * (attempt + 1))
-                continue
-            if r.status_code >= 400:
-                raise ModelError(f"HTTP {r.status_code}: {r.text[:200]}")
-            data = r.json()
-            content = data["choices"][0]["message"]["content"]
-            usage = data.get("usage") or {}
-            u = {"model": s["model"], "provider": s["provider"],
-                 "input_tokens": int(usage.get("prompt_tokens") or 0),
-                 "output_tokens": int(usage.get("completion_tokens") or 0),
-                 "seconds": round(time.monotonic() - t0, 3)}
-            price = PRICES.get(s["model"])
-            u["cost_usd"] = round((u["input_tokens"] * price[0] + u["output_tokens"] * price[1]) / 1e6, 6) \
-                if price else 0.0
-            u["price_known"] = price is not None
-            TOTALS["calls"] += 1
-            TOTALS["input_tokens"] += u["input_tokens"]
-            TOTALS["output_tokens"] += u["output_tokens"]
-            TOTALS["cost_usd"] += u["cost_usd"]
-            return _parse_json(content), u
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
-            last = type(exc).__name__
-            if attempt < 2:
-                await _sleep(1.5 * (attempt + 1))
-                continue
+    for name in _chain(s)[start:] + _chain(s)[:start]:
+        body = {"model": name, "temperature": 0, "max_tokens": max_tokens,
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        for attempt, wait in enumerate((1, 2, None)):
+            t0 = time.monotonic()
+            try:
+                async with httpx.AsyncClient(timeout=timeout_s) as client:
+                    r = await client.post(url, headers=headers, json=body)
+                if r.status_code >= 400:
+                    last = f"{name}: HTTP {r.status_code}"
+                    if r.status_code in (429, 500, 502, 503, 504) and wait:
+                        await _sleep(wait)
+                        continue
+                    break                                   # 4xx other than 429: try the next model
+                data = r.json()
+                content = data["choices"][0]["message"]["content"]
+                usage = data.get("usage") or {}
+                u = {"model": name, "provider": s["provider"],
+                     "input_tokens": int(usage.get("prompt_tokens") or 0),
+                     "output_tokens": int(usage.get("completion_tokens") or 0),
+                     "seconds": round(time.monotonic() - t0, 3), "fallback": name != s["model"]}
+                price = PRICES.get(name)
+                u["cost_usd"] = round((u["input_tokens"] * price[0] + u["output_tokens"] * price[1]) / 1e6, 6) \
+                    if price else 0.0
+                u["price_known"] = price is not None
+                parsed = _parse_json(content)
+                TOTALS["calls"] += 1
+                TOTALS["input_tokens"] += u["input_tokens"]
+                TOTALS["output_tokens"] += u["output_tokens"]
+                TOTALS["cost_usd"] += u["cost_usd"]
+                if u["fallback"]:
+                    TOTALS["fallbacks"] = TOTALS.get("fallbacks", 0) + 1
+                    log.info("model fallback used: %s (%s)", name, last)
+                return parsed, u
+            except (httpx.HTTPError, KeyError, ValueError, ModelError) as exc:
+                last = f"{name}: {type(exc).__name__}"
+                if wait:
+                    await _sleep(wait)
+                    continue
     TOTALS["calls"] += 1
     TOTALS["failed"] += 1
     raise ModelError(f"model call failed ({last})")
+
+
+HEDGE_AFTER_S = float(os.environ.get("HARNESS_MODEL_HEDGE_S", "4"))
+
+
+async def ask_json(system: str, user: str, max_tokens: int = 1200, timeout_s: float = 12.0) -> tuple[dict, dict]:
+    """Hedged call: ask the first model; if it has not answered within HEDGE_AFTER_S, ask the
+    next model in the chain too, and take whichever answers first (the other is cancelled).
+    Cuts the slow tail that made deliveries miss their deadline."""
+    import asyncio
+    s = settings()
+    if s is None:
+        raise ModelError("no model configured")
+    first = asyncio.create_task(_ask_chain(system, user, max_tokens, timeout_s, 0))
+    if len(_chain(s)) < 2:
+        return await first
+    done, _ = await asyncio.wait({first}, timeout=HEDGE_AFTER_S)
+    if done and not first.exception():
+        return first.result()
+    second = asyncio.create_task(_ask_chain(system, user, max_tokens, timeout_s, 1))
+    pending = {t for t in (first, second) if not t.done()} or {second}
+    last_exc = None
+    while pending:
+        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            if not t.exception():
+                for p in pending:
+                    p.cancel()
+                TOTALS["hedged"] = TOTALS.get("hedged", 0) + 1
+                return t.result()
+            last_exc = t.exception()
+    raise last_exc or ModelError("model call failed")
 
 
 async def _sleep(s: float) -> None:

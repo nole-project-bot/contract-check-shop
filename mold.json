@@ -1,8 +1,8 @@
 {
-  "product_id": "contract-check-shop-d95e41",
+  "product_id": "contract-check-shop-0bcc2a",
   "client": "Contract check shop",
-  "run_id": "01a28478-0c7b-764c-a42d-ac82cfabaae3",
-  "built_at": "2026-12-17T14:47:12+00:00",
+  "run_id": "01a2849b-a336-7064-9139-36e64c3ccdc4",
+  "built_at": "2026-12-17T15:25:49+00:00",
   "rules": [],
   "policy_text": "",
   "numbers": {
@@ -72,12 +72,6 @@
     "max_returns_90d"
   ],
   "questions_asked": 12,
-  "changes": [
-    {
-      "order_id": "check-change-1",
-      "effective": "2026-01-05T09:02:30Z",
-      "text": "From now on, post every refund in #approvals too."
-    }
-  ],
-  "version": "1.1.0"
+  "changes": [],
+  "version": "1.0.0"
 }
