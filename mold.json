@@ -1,16 +1,15 @@
 {
-  "product_id": "contract-check-shop-0bcc2a",
+  "product_id": "contract-check-shop-d38fbf",
   "client": "Contract check shop",
-  "run_id": "01a2849b-a336-7064-9139-36e64c3ccdc4",
-  "built_at": "2026-12-17T15:25:49+00:00",
+  "run_id": "01a284a3-d0d8-77c5-b36a-67c72fd79815",
+  "built_at": "2026-12-17T15:35:02+00:00",
   "rules": [],
   "policy_text": "",
   "numbers": {
     "approval_limit": {
-      "value": "0.00",
-      "default": false,
-      "source": "change order check-change-1",
-      "said": "post every refund in #approvals"
+      "value": "250.00",
+      "default": true,
+      "reason": "Halden Trail's limit; nobody at this client stated one"
     },
     "label_fee": {
       "value": "8.00",
@@ -55,12 +54,6 @@
       "persona_id": "sam",
       "question": "Which refunds or credits need approval, from whom, in which channel, and above what amount?",
       "answer": "Refund what the customer asks for, up to what they paid."
-    },
-    {
-      "n": 6,
-      "persona_id": "sam",
-      "question": "What rule do new agents most often get wrong?",
-      "answer": "At 09:00: The test shop gets a handful of orders a day."
     }
   ],
   "defaults": [
@@ -72,14 +65,7 @@
     "defect_days",
     "max_returns_90d"
   ],
-  "questions_asked": 12,
-  "changes": [
-    {
-      "order_id": "check-change-1",
-      "effective": "2026-01-05T09:02:30Z",
-      "text": "From now on, post every refund in #approvals too."
-    }
-  ],
-  "version": "1.1.0",
-  "approval_channel": "approvals"
+  "questions_asked": 4,
+  "changes": [],
+  "version": "1.0.0"
 }

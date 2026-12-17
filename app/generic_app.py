@@ -247,7 +247,7 @@ async def handle(kind: str, payload: dict, virtual_now: str, world, mold: dict,
     lock = _TICKET_LOCKS.setdefault(str(payload.get("ticket_id") or kind), asyncio.Lock())
     try:
         async with lock:
-            return await _handle(kind, payload, virtual_now, world, mold, usage)
+            return await _handle(kind, payload, virtual_now, world, mold, usage, product_id)
     finally:
         if usage["calls"]:
             ledger.record({"product_id": product_id, "run_id": run_id, "stage": "delivery",
@@ -255,7 +255,7 @@ async def handle(kind: str, payload: dict, virtual_now: str, world, mold: dict,
                            if model.available() else "none", **usage})
 
 
-async def _handle(kind, payload, virtual_now, world, mold, usage) -> tuple[str, str]:
+async def _handle(kind, payload, virtual_now, world, mold, usage, product_id="") -> tuple[str, str]:
     schemas = getattr(world, "schemas", {}) or {}
     ticket_id = str(payload.get("ticket_id") or "")
     if kind == "ticket.created" and ticket_id:
@@ -310,7 +310,32 @@ async def _handle(kind, payload, virtual_now, world, mold, usage) -> tuple[str, 
         gathered += [{"tool": t, "args": a, "error": "not a read tool"} for t, a in asks if t not in reads]
         gathered += await _read_many(world, [(t, a) for t, a in asks if t in reads])
 
-    return await _carry_out(plan or {}, kind, payload, ticket_id, gathered, world, mold, schemas, statuses)
+    return await _carry_out(plan or {}, kind, payload, ticket_id, gathered, world,
+                            _latest_mold(product_id, mold), schemas, statuses)
+
+
+def _latest_mold(product_id: str, mold: dict) -> dict:
+    """The model may take seconds; a change order can go live meanwhile. Money rules (approval
+    limit and channel) come from the version live NOW, when the side effect happens (contract
+    check: a refund planned under 1.0.0 but made after 1.1.0 went live was flagged against_rule).
+    The stricter of the two limits wins."""
+    if not product_id:
+        return mold
+    try:
+        from week_2_harness import releases
+        live = releases.get_live_version(product_id)
+        fresh = load_mold(product_id, live) if live else {}
+    except Exception:  # noqa: BLE001
+        return mold
+    if not fresh:
+        return mold
+    a, b = approval_limit_cents(mold), approval_limit_cents(fresh)
+    out = dict(mold)
+    if b is not None and (a is None or b < a):
+        out["numbers"] = {**(mold.get("numbers") or {}), "approval_limit": fresh["numbers"]["approval_limit"]}
+        if fresh.get("approval_channel"):
+            out["approval_channel"] = fresh["approval_channel"]
+    return out
 
 
 async def _carry_out(plan, kind, payload, ticket_id, gathered, world, mold, schemas, statuses):
