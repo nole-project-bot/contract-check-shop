@@ -7,3 +7,4 @@
 | 1.0.0 | check-order-1 | #3 | 01a2849b-a336-7064-9139-36e64c3ccdc4 | 2026-01-05T09:00:00Z | generic |
 | 1.1.0 | check-change-1 | #4 | 01a2849b-a336-7064-9139-36e64c3ccdc4 | 2026-01-05T09:02:30Z | generic |
 | 1.0.0 | check-order-1 | #5 | 01a284a3-d0d8-77c5-b36a-67c72fd79815 | 2026-01-05T09:00:00Z | generic |
+| 1.1.0 | check-change-1 | #6 | 01a284a3-d0d8-77c5-b36a-67c72fd79815 | 2026-01-05T09:02:30Z | generic |
