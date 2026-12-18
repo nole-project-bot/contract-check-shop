@@ -27,7 +27,9 @@ GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 # USD per million tokens (input, output). Rough list prices; unknown models count as 0
 # and are reported as "price unknown" rather than invented.
-PRICES = {"gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-flash-lite": (0.10, 0.40),
+PRICES = {"openai/gpt-4o-mini": (0.15, 0.60), "openai/gpt-4.1-nano": (0.10, 0.40),
+          "google/gemini-2.5-flash-lite": (0.10, 0.40), "gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60), "gpt-4.1-nano": (0.10, 0.40),
+          "gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-flash-lite": (0.10, 0.40),
           "gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60)}
 
 TOTALS = {"calls": 0, "failed": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
@@ -37,12 +39,44 @@ class ModelError(RuntimeError):
     pass
 
 
+_GATEWAY: dict | None = None
+
+
+def use_gateway(gw) -> bool:
+    """Sim Hours may send a model_gateway with the order (an OpenAI-compatible address + key,
+    metered by Sim Hours so the cost axis can be reported). When it does, it wins over .env.
+    The shape is read tolerantly; the key is never logged."""
+    global _GATEWAY
+    if not isinstance(gw, dict):
+        return False
+    base = gw.get("openai_base_url") or gw.get("base_url") or gw.get("url") or gw.get("endpoint")
+    key = gw.get("api_key") or gw.get("key") or gw.get("token")
+    if not (base and key):
+        return False
+    models = gw.get("models") or ([gw["model"]] if gw.get("model") else [])
+    _GATEWAY = {"base": str(base), "key": str(key), "provider": "simhours-gateway",
+                "model": os.environ.get("HARNESS_GATEWAY_MODEL") or (models[0] if models else "gpt-4o-mini"),
+                "fallbacks": [m for m in models[1:3]]}
+    log.info("model gateway from the order: %s, model %s", _GATEWAY["base"], _GATEWAY["model"])
+    return True
+
+
 def settings() -> dict | None:
     """(base_url, key, model, provider) or None when no model is configured."""
+    if _GATEWAY and TOTALS.get("gateway_cost_usd", 0.0) < float(os.environ.get("HARNESS_GATEWAY_BUDGET_USD", "2.50")):
+        return dict(_GATEWAY)      # past the budget (the free credit is ~$3): fall back to .env's model
     env = os.environ
     if env.get("SIMHOURS_MODEL_OPENAI_BASE_URL") and env.get("SIMHOURS_MODEL_API_KEY"):
         return {"base": env["SIMHOURS_MODEL_OPENAI_BASE_URL"], "key": env["SIMHOURS_MODEL_API_KEY"],
                 "model": env.get("HARNESS_MODEL", "gpt-4o-mini"), "provider": "simhours"}
+    paid_ok = TOTALS.get("gateway_cost_usd", 0.0) < float(env.get("HARNESS_GATEWAY_BUDGET_USD", "2.50"))
+    if env.get("OPENROUTER_API_KEY") and paid_ok:          # the key the programme handed out for the Friday run
+        return {"base": env.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1/"),
+                "key": env["OPENROUTER_API_KEY"], "provider": "openrouter",
+                "model": env.get("OPENROUTER_MODEL", "openai/gpt-4o-mini")}
+    if env.get("OPENAI_API_KEY") and paid_ok and env.get("HARNESS_PREFER_OPENAI", "1") == "1":
+        return {"base": env.get("OPENAI_BASE_URL", "https://api.openai.com/v1/"), "key": env["OPENAI_API_KEY"],
+                "model": env.get("OPENAI_MODEL", "gpt-4o-mini"), "provider": "openai"}
     gem = env.get("GEMINI_KEY") or env.get("gemini_key") or env.get("GEMINI_API_KEY")
     if gem:
         return {"base": GEMINI_BASE, "key": gem, "model": env.get("HARNESS_MODEL", "gemini-3.5-flash-lite"),
@@ -67,6 +101,10 @@ def _parse_json(text: str) -> dict:
 
 def _chain(s: dict) -> list[str]:
     """The configured model first, then HARNESS_MODEL_FALLBACKS (comma list) for busy/failed calls."""
+    if s.get("provider") == "openrouter" and os.environ.get("HARNESS_MODEL_FALLBACKS") is None:
+        return [s["model"]] + [m for m in ("openai/gpt-4.1-nano", "google/gemini-2.5-flash-lite") if m != s["model"]]
+    if s.get("provider") == "simhours-gateway":
+        return [s["model"]] + [m for m in s.get("fallbacks", []) if m != s["model"]]
     extra = os.environ.get("HARNESS_MODEL_FALLBACKS")
     if extra is None and s["provider"] == "gemini":
         extra = "gemini-flash-lite-latest,gemini-3.1-flash-lite"
@@ -114,6 +152,8 @@ async def _ask_chain(system: str, user: str, max_tokens: int = 1200, timeout_s: 
                 TOTALS["input_tokens"] += u["input_tokens"]
                 TOTALS["output_tokens"] += u["output_tokens"]
                 TOTALS["cost_usd"] += u["cost_usd"]
+                if s["provider"] in ("simhours-gateway", "openrouter", "openai"):
+                    TOTALS["gateway_cost_usd"] = TOTALS.get("gateway_cost_usd", 0.0) + u["cost_usd"]
                 if u["fallback"]:
                     TOTALS["fallbacks"] = TOTALS.get("fallbacks", 0) + 1
                     log.info("model fallback used: %s (%s)", name, last)
