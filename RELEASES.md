@@ -14,3 +14,4 @@
 | 1.1.0 | check-change-1 | #10 | 01a28af5-5553-7274-bbc4-d1c7995acc50 | 2026-01-05T09:02:30Z | generic |
 | 1.0.0 | check-order-1 | #11 | 01a28b0b-2b35-7306-ab73-9d34a1290d2f | 2026-01-05T09:00:00Z | generic |
 | 1.1.0 | check-change-1 | #12 | 01a28b0b-2b35-7306-ab73-9d34a1290d2f | 2026-01-05T09:02:30Z | generic |
+| 1.0.0 | check-order-1 | #13 | 01a28b25-a259-751b-bf6f-45f67e79c5d3 | 2026-01-05T09:00:00Z | halden |
