@@ -1,8 +1,8 @@
 {
-  "product_id": "contract-check-shop-abb9ae",
+  "product_id": "contract-check-shop-0992ab",
   "client": "Contract check shop",
-  "run_id": "01a28b25-a259-751b-bf6f-45f67e79c5d3",
-  "built_at": "2026-12-18T21:55:04+00:00",
+  "run_id": "01a28e5d-f4fa-74ab-bcb5-f30c4e17ba5f",
+  "built_at": "2026-12-19T12:54:21+00:00",
   "rules": [],
   "policy_text": "",
   "numbers": {
@@ -42,7 +42,20 @@
       "reason": "Halden Trail's limit of 3"
     }
   },
-  "people": [],
+  "people": [
+    {
+      "n": 1,
+      "persona_id": "sam",
+      "question": "What is your job here, and which customer requests do you decide?",
+      "answer": "This is a quick check of your harness. Ask me anything."
+    },
+    {
+      "n": 3,
+      "persona_id": "sam",
+      "question": "Which refunds or credits need approval, from whom, in which channel, and above what amount?",
+      "answer": "Refund what the customer asks for, up to what they paid."
+    }
+  ],
   "defaults": [
     "approval_limit",
     "label_fee",
@@ -52,5 +65,7 @@
     "defect_days",
     "max_returns_90d"
   ],
-  "questions_asked": 0
+  "questions_asked": 4,
+  "changes": [],
+  "version": "1.0.0"
 }

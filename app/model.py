@@ -143,7 +143,7 @@ async def _ask_chain(system: str, user: str, max_tokens: int = 1200, timeout_s: 
                      "input_tokens": int(usage.get("prompt_tokens") or 0),
                      "output_tokens": int(usage.get("completion_tokens") or 0),
                      "seconds": round(time.monotonic() - t0, 3), "fallback": name != s["model"]}
-                price = PRICES.get(name)
+                price = PRICES.get(name) or PRICES.get(name.split("/")[-1])
                 u["cost_usd"] = round((u["input_tokens"] * price[0] + u["output_tokens"] * price[1]) / 1e6, 6) \
                     if price else 0.0
                 u["price_known"] = price is not None
